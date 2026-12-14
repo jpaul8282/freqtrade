@@ -1,0 +1,30 @@
+name: Oistars dashboard CI
+on:
+  push:
+    branches: ["oistars/kraken-dryrun-dashboard"]
+    paths: ["oistars-dashboard/**", "config_examples/config_kraken_eur_dryrun.json", ".github/workflows/oistars-dashboard-ci.yml"]
+  pull_request:
+    paths: ["oistars-dashboard/**", "config_examples/config_kraken_eur_dryrun.json"]
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oistars-dashboard/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - run: DATABASE_URL=sqlite:// pytest -q
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oistars-dashboard/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: "npm", cache-dependency-path: "oistars-dashboard/frontend/package.json"}
+      - run: npm install
+      - run: npm run build
