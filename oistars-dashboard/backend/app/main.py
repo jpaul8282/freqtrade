@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,7 +15,13 @@ FREQTRADE_USER = os.getenv("FREQTRADE_USER", "")
 FREQTRADE_PASSWORD = os.getenv("FREQTRADE_PASSWORD", "")
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+asyncpg://oistars:oistars@db:5432/oistars")
 
-app = FastAPI(title="Oistars Freqtrade Read-only API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+
+app = FastAPI(title="Oistars Freqtrade Read-only API", version="0.1.0", lifespan=lifespan)
 
 class Base(DeclarativeBase):
     pass
