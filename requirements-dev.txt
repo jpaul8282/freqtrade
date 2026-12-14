@@ -21,7 +21,7 @@ time-machine==3.6.0
 httpx2==2.18.0
 
 # Convert jupyter notebooks to markdown documents
-nbconvert==7.17.2
+nbconvert==7.18.0
 
 # mypy types
 scipy-stubs==1.18.1.1  # keep in sync with `scipy` in `requirements.txt`
