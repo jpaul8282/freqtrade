@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: oistars
+      POSTGRES_USER: oistars
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-review-only}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oistars -d oistars"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  freqtrade:
+    image: freqtradeorg/freqtrade:stable
+    command: trade --config /config/config.json
+    volumes:
+      - ../../config_examples/config_kraken_eur_dryrun.json:/config/config.json:ro
+      - freqtrade_data:/freqtrade/user_data
+    depends_on: [db]
+    restart: unless-stopped
+  backend:
+    build: ../backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://oistars:${POSTGRES_PASSWORD:-local-review-only}@db:5432/oistars
+      FREQTRADE_URL: http://freqtrade:8080
+      FREQTRADE_USER: ${FREQTRADE_USER:-CHANGE_ME}
+      FREQTRADE_PASSWORD: ${FREQTRADE_PASSWORD:-CHANGE_ME}
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      freqtrade: {condition: service_started}
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev"
+    volumes: ["../frontend:/app"]
+    ports: ["127.0.0.1:5173:5173"]
+    depends_on: [backend]
+volumes:
+  pgdata:
+  freqtrade_data:
