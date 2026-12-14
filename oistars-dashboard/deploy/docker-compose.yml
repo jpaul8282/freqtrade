@@ -24,8 +24,8 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://oistars:${POSTGRES_PASSWORD:-local-review-only}@db:5432/oistars
       FREQTRADE_URL: http://freqtrade:8080
-      FREQTRADE_USER: ${FREQTRADE_USER:-CHANGE_ME}
-      FREQTRADE_PASSWORD: ${FREQTRADE_PASSWORD:-CHANGE_ME}
+      FREQTRADE_USER: ${FREQTRADE_USER:-REPLACE_ME}
+      FREQTRADE_PASSWORD: ${FREQTRADE_PASSWORD:-REPLACE_WITH_STRONG_PASSWORD}
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       db: {condition: service_healthy}
