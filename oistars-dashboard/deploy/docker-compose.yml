@@ -4,19 +4,24 @@ services:
     environment:
       POSTGRES_DB: oistars
       POSTGRES_USER: oistars
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U oistars -d oistars"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
     restart: unless-stopped
 
   freqtrade:
     image: freqtradeorg/freqtrade:stable
     command: trade --config /config/config.json
+    environment:
+      FREQTRADE__API_SERVER__USERNAME: ${FREQTRADE_API_USER:?Set FREQTRADE_API_USER in .env}
+      FREQTRADE__API_SERVER__PASSWORD: ${FREQTRADE_API_PASSWORD:?Set FREQTRADE_API_PASSWORD in .env}
+      FREQTRADE__API_SERVER__JWT_SECRET_KEY: ${FREQTRADE_JWT_SECRET:?Set FREQTRADE_JWT_SECRET in .env}
+      FREQTRADE__API_SERVER__WS_TOKEN: ${FREQTRADE_WS_TOKEN:?Set FREQTRADE_WS_TOKEN in .env}
     volumes:
       - ../../config_examples/config_kraken_eur_dryrun.json:/config/config.json:ro
       - freqtrade_data:/freqtrade/user_data
@@ -26,10 +31,10 @@ services:
   backend:
     build: ../backend
     environment:
-      DATABASE_URL: postgresql+asyncpg://oistars:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env file}@db:5432/oistars
+      DATABASE_URL: postgresql+asyncpg://oistars:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/oistars
       FREQTRADE_URL: http://freqtrade:8080
-      FREQTRADE_USER: ${FREQTRADE_USER:-REPLACE_ME}
-      FREQTRADE_PASSWORD: ${FREQTRADE_PASSWORD:-REPLACE_WITH_STRONG_PASSWORD}
+      FREQTRADE_USER: ${FREQTRADE_API_USER:?Set FREQTRADE_API_USER in .env}
+      FREQTRADE_PASSWORD: ${FREQTRADE_API_PASSWORD:?Set FREQTRADE_API_PASSWORD in .env}
     expose:
       - "8000"
     depends_on:
@@ -37,6 +42,11 @@ services:
         condition: service_healthy
       freqtrade:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
   frontend:
@@ -44,7 +54,13 @@ services:
     ports:
       - "127.0.0.1:8080:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
 volumes:
