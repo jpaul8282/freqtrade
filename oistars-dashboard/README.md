@@ -1,18 +1,38 @@
-# Oistars Freqtrade dashboard (review build)
+# Oistars Freqtrade dashboard
 
-A read-only FastAPI adapter, PostgreSQL snapshot store and React dashboard for the Kraken EUR Freqtrade dry-run profile.
+A read-only React dashboard, FastAPI telemetry adapter and PostgreSQL snapshot store for the Kraken EUR Freqtrade dry-run profile.
 
-## Safety defaults
-- The Freqtrade config sets `dry_run: true`, `initial_state: stopped`, empty Kraken credentials and `force_entry_enable: false`.
-- API adapter calls only GET endpoints and rejects a bot whose config does not explicitly report dry-run.
-- No order, force-entry/exit, withdrawal, transfer or SEPA routes are implemented.
-- PostgreSQL stores dashboard snapshots only; Freqtrade's own trade database remains authoritative.
-- Compose publishes backend and frontend on localhost only. Change credentials before any shared environment.
+## Included
+
+- Kraken spot configuration with EUR reporting and a €500 simulated wallet.
+- Freqtrade starts in the **stopped** state and dry-run is locked to true.
+- Example RSI strategy, mounted read-only into the Freqtrade container.
+- FastAPI adapter restricted to an allow-list of Freqtrade GET endpoints.
+- PostgreSQL history captured automatically from dashboard refreshes.
+- React overview with balance, profit, open positions, history chart and safety status.
+- Multi-stage frontend image served by Nginx; backend and Freqtrade API remain internal to the Compose network.
+- CI tests for the backend and a production frontend build.
 
 ## Local review
-From this directory run `docker compose -f deploy/docker-compose.yml up --build`. Open the Vite dashboard at http://127.0.0.1:5173 and API health at http://127.0.0.1:8000/health.
 
-Set strong `POSTGRES_PASSWORD`, `FREQTRADE_USER` and `FREQTRADE_PASSWORD` in an untracked .env file before starting. Configure matching API credentials in the Freqtrade JSON using secrets, not committed values.
+1. Copy .env.example to .env in this directory.
+2. Set a long random POSTGRES_PASSWORD.
+3. Set FREQTRADE_USER and FREQTRADE_PASSWORD in .env, then set the exact same values in config_examples/config_kraken_eur_dryrun.json under api_server.username and api_server.password.
+4. Replace jwt_secret_key and ws_token in that config with separate random secrets. Do not commit the secrets or the populated config.
+5. From this directory run:
 
-## Before deployment
-Add authentication/authorization for dashboard users, TLS/reverse proxy, secret manager, database migrations, rate limiting, audit logs, backups, monitoring and security review. Do not expose the Freqtrade API publicly. This is not a production-ready financial execution system.
+   docker compose -f deploy/docker-compose.yml up --build -d
+
+6. Open http://127.0.0.1:8080. The backend health endpoint is available internally at /health.
+
+## Safety
+
+- Exchange key and secret are empty; no Kraken trading credentials are required for dry-run market-data simulation.
+- The bot starts stopped. Do not start it until the strategy and dry-run behavior have been reviewed.
+- Dashboard routes are read-only. There are no order, force-entry, force-exit, withdrawal, transfer, payout or SEPA endpoints.
+- The Freqtrade API is not published to the host. The dashboard frontend is bound to localhost.
+- PostgreSQL stores dashboard telemetry only; Freqtrade's own trade database remains authoritative.
+
+## Before any shared or public deployment
+
+This review build is not production-hardened. Add dashboard user authentication and authorization, TLS/reverse proxy, secret management, database migrations, rate limiting, audit logs, backups, monitoring and an independent security review. Do not expose the Freqtrade API publicly. Live trading and all money movement remain out of scope.
