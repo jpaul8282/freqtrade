@@ -63,7 +63,7 @@ Create a non-root sudo operator account, restrict SSH to your trusted source IP 
 
 ### 2. Install Docker
 
-Install Docker Engine and the Compose v2 plugin from Docker's official Ubuntu instructions. Keep the host updated and enable unattended security updates. Configure UFW as a second firewall layer, allowing SSH from your trusted IP plus TCP 80/443, then enable it only after confirming the SSH allow rule.
+Install Docker Engine and the Compose v2 plugin from Docker's official Ubuntu instructions. Keep the host updated and enable unattended security updates. Configure UFW as a host-level secondary control, allowing SSH from your trusted IP plus TCP 80/443, then enable it only after confirming the SSH allow rule. **Do not rely on UFW alone:** Docker-published container ports can bypass UFW filtering; enforce the public allow-list with the DigitalOcean Cloud Firewall and never publish database, backend or Freqtrade ports.
 
 ### 3. DNS and secrets
 
