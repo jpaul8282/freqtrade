@@ -6,8 +6,8 @@ from fastapi import HTTPException
 async def test_non_dry_run_is_rejected(monkeypatch):
     from app import main
 
-    monkeypatch.setenv("FREQTRADE_USER", "test-user")
-    monkeypatch.setenv("FREQTRADE_PASSWORD", "test-password")
+    monkeypatch.setattr(main, "FREQTRADE_USER", "test-user")
+    monkeypatch.setattr(main, "FREQTRADE_PASSWORD", "test-password")
 
     class FakeResponse:
         def json(self):
