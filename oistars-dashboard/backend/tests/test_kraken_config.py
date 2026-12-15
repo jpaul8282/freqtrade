@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-CONFIG = Path(__file__).resolve().parents[4] / "config_examples" / "config_kraken_eur_dryrun.json"
+CONFIG = Path(__file__).resolve().parents[3] / "config_examples" / "config_kraken_eur_dryrun.json"
 
 def test_kraken_eur_config_is_dry_run_only():
     config = json.loads(CONFIG.read_text())
