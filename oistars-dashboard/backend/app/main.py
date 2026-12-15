@@ -57,14 +57,14 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Oistars Freqtrade Read-only API",
-    version="0.2.0",
+    version="0.3.0",
     description="Read-only Kraken EUR dry-run telemetry. No trading actions are exposed.",
     lifespan=lifespan,
 )
 
 
 async def ft_get(path: str) -> Any:
-    """Fetch one allow-listed Freqtrade GET endpoint after confirming dry-run mode."""
+    """Fetch an allow-listed endpoint using Freqtrade's JWT login flow."""
     if path not in READ_ONLY_ENDPOINTS:
         raise HTTPException(status_code=404, detail="Endpoint is not available")
     if not FREQTRADE_USER or not FREQTRADE_PASSWORD:
@@ -73,11 +73,18 @@ async def ft_get(path: str) -> Any:
     auth = (FREQTRADE_USER, FREQTRADE_PASSWORD)
     async with httpx.AsyncClient(
         base_url=FREQTRADE_URL.rstrip("/"),
-        auth=auth,
         timeout=8.0,
     ) as client:
         try:
-            config_response = await client.get("/api/v1/show_config")
+            # Freqtrade uses Basic Auth to issue a short-lived JWT access token.
+            login_response = await client.post("/api/v1/token/login", auth=auth)
+            login_response.raise_for_status()
+            access_token = login_response.json().get("access_token")
+            if not access_token:
+                raise HTTPException(status_code=502, detail="Freqtrade did not return an access token")
+
+            headers = {"Authorization": f"Bearer {access_token}"}
+            config_response = await client.get("/api/v1/show_config", headers=headers)
             config_response.raise_for_status()
             config = config_response.json()
             if config.get("dry_run") is not True:
@@ -85,7 +92,8 @@ async def ft_get(path: str) -> Any:
                     status_code=409,
                     detail="Dashboard refuses a bot that is not explicitly in dry-run mode",
                 )
-            response = await client.get(path)
+
+            response = await client.get(path, headers=headers)
             response.raise_for_status()
             return response.json()
         except HTTPException:
@@ -119,7 +127,6 @@ async def dashboard():
         "trade_count": count,
     }
 
-    # Persist only the read-only dashboard payload. No client-supplied snapshot writes.
     captured_at = datetime.now(timezone.utc)
     async with Session() as session:
         session.add(Snapshot(captured_at=captured_at, payload=payload))
