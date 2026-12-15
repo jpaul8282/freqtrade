@@ -49,3 +49,58 @@ jobs:
           cache-dependency-path: oistars-dashboard/frontend/package.json
       - run: npm install
       - run: npm run build
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate ephemeral test secrets
+        working-directory: oistars-dashboard
+        run: |
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+            echo "FREQTRADE_API_USER=ci-dashboard"
+            echo "FREQTRADE_API_PASSWORD=$(openssl rand -hex 32)"
+            echo "FREQTRADE_JWT_SECRET=$(openssl rand -hex 32)"
+            echo "FREQTRADE_WS_TOKEN=$(openssl rand -hex 32)"
+            echo "DASHBOARD_DOMAIN=localhost"
+            echo "DASHBOARD_USER=ci"
+            echo "DASHBOARD_PASSWORD_HASH=unused-in-base-stack"
+            echo "ACME_EMAIL=ci@example.invalid"
+          } > .env
+      - name: Validate Compose files and build all app images
+        working-directory: oistars-dashboard
+        run: |
+          docker compose --env-file .env -f deploy/docker-compose.yml config -q
+          docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.digitalocean.yml config -q
+          docker compose --env-file .env -f deploy/docker-compose.yml build backend frontend
+      - name: Start stack and test application endpoints
+        working-directory: oistars-dashboard
+        run: |
+          set -euo pipefail
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              docker compose --env-file .env -f deploy/docker-compose.yml logs --no-color || true
+            fi
+            docker compose --env-file .env -f deploy/docker-compose.yml down -v || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          docker compose --env-file .env -f deploy/docker-compose.yml up -d
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then
+              break
+            fi
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/api/dashboard -o /tmp/oistars-dashboard.json; then
+              break
+            fi
+            sleep 5
+          done
+          python -c "import json; d=json.load(open('/tmp/oistars-dashboard.json')); assert d['dry_run'] is True; assert d['stake_currency'] == 'EUR'; print('Compose smoke test passed:', d['exchange'], d['stake_currency'], 'dry_run=', d['dry_run'])"
+          docker compose --env-file .env -f deploy/docker-compose.yml ps
