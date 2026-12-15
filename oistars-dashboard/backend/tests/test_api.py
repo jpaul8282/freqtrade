@@ -11,13 +11,17 @@ def test_health_endpoint():
 
 
 @pytest.mark.asyncio
-async def test_freqtrade_client_rejects_non_dry_run(monkeypatch):
+async def test_freqtrade_client_uses_jwt_and_rejects_non_dry_run(monkeypatch):
     monkeypatch.setattr(main, "FREQTRADE_USER", "test-user")
     monkeypatch.setattr(main, "FREQTRADE_PASSWORD", "test-password")
+    calls = []
 
     class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
         def json(self):
-            return {"dry_run": False}
+            return self.payload
 
         def raise_for_status(self):
             return None
@@ -32,13 +36,20 @@ async def test_freqtrade_client_rejects_non_dry_run(monkeypatch):
         async def __aexit__(self, *args):
             return None
 
-        async def get(self, path):
-            return FakeResponse()
+        async def post(self, path, auth=None):
+            calls.append(("POST", path, auth))
+            return FakeResponse({"access_token": "test-token"})
+
+        async def get(self, path, headers=None):
+            calls.append(("GET", path, headers))
+            return FakeResponse({"dry_run": False})
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
     with pytest.raises(HTTPException) as exc:
         await main.ft_get("/api/v1/balance")
     assert exc.value.status_code == 409
+    assert calls[0] == ("POST", "/api/v1/token/login", ("test-user", "test-password"))
+    assert calls[1][2] == {"Authorization": "Bearer test-token"}
 
 
 @pytest.mark.asyncio
