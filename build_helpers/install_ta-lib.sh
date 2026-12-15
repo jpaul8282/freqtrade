@@ -8,8 +8,10 @@ if [ -n "$2" ] || [ ! -f "${INSTALL_LOC}/lib/libta_lib.a" ]; then
   tar zxvf ta-lib-0.4.0-src.tar.gz
   cd ta-lib \
   && sed -i.bak "s|0.00000001|0.000000000000000001 |g" src/ta_func/ta_utility.h \
-  && curl 'http://git.savannah.gnu.org/gitweb/?p=config.git;a=blob_plain;f=config.guess;hb=HEAD' -o config.guess \
-  && curl 'http://git.savannah.gnu.org/gitweb/?p=config.git;a=blob_plain;f=config.sub;hb=HEAD' -o config.sub \
+  && curl --fail --location --retry 3 "https://git.savannah.gnu.org/cgit/config.git/plain/config.guess" -o config.guess \
+  && curl --fail --location --retry 3 "https://git.savannah.gnu.org/cgit/config.git/plain/config.sub" -o config.sub \
+  && test -s config.guess && test -s config.sub \
+  && chmod +x config.guess config.sub \
   && ./configure --prefix=${INSTALL_LOC}/ \
   && make
   if [ $? -ne 0 ]; then
