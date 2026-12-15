@@ -82,6 +82,7 @@ jobs:
           cleanup() {
             status=$?
             if [ "$status" -ne 0 ]; then
+              docker compose --env-file .env -f deploy/docker-compose.yml ps -a || true
               docker compose --env-file .env -f deploy/docker-compose.yml logs --no-color || true
             fi
             docker compose --env-file .env -f deploy/docker-compose.yml down -v || true
@@ -89,15 +90,15 @@ jobs:
           }
           trap cleanup EXIT
           docker compose --env-file .env -f deploy/docker-compose.yml up -d
-          for attempt in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then
+          for attempt in $(seq 1 36); do
+            if curl --max-time 10 -fsS http://127.0.0.1:8080/health >/dev/null; then
               break
             fi
             sleep 5
           done
-          curl -fsS http://127.0.0.1:8080/health
-          for attempt in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:8080/api/dashboard -o /tmp/oistars-dashboard.json; then
+          curl --max-time 10 -fsS http://127.0.0.1:8080/health
+          for attempt in $(seq 1 36); do
+            if curl --max-time 10 -fsS http://127.0.0.1:8080/api/dashboard -o /tmp/oistars-dashboard.json; then
               break
             fi
             sleep 5
