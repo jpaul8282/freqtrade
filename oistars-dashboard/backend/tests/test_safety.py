@@ -3,15 +3,18 @@ from fastapi import HTTPException
 
 
 @pytest.mark.asyncio
-async def test_non_dry_run_is_rejected(monkeypatch):
+async def test_non_dry_run_is_rejected_after_jwt_auth(monkeypatch):
     from app import main
 
     monkeypatch.setattr(main, "FREQTRADE_USER", "test-user")
     monkeypatch.setattr(main, "FREQTRADE_PASSWORD", "test-password")
 
     class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
         def json(self):
-            return {"dry_run": False}
+            return self.payload
 
         def raise_for_status(self):
             return None
@@ -26,9 +29,15 @@ async def test_non_dry_run_is_rejected(monkeypatch):
         async def __aexit__(self, *args):
             return None
 
-        async def get(self, path):
+        async def post(self, path, auth=None):
+            assert path == "/api/v1/token/login"
+            assert auth == ("test-user", "test-password")
+            return FakeResponse({"access_token": "test-token"})
+
+        async def get(self, path, headers=None):
+            assert headers == {"Authorization": "Bearer test-token"}
             assert path == "/api/v1/show_config"
-            return FakeResponse()
+            return FakeResponse({"dry_run": False})
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
     with pytest.raises(HTTPException) as exc:
