@@ -1,3 +1,4 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -5,81 +6,139 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from sqlalchemy import DateTime, Float, Integer, JSON, String
+from sqlalchemy import DateTime, Integer, JSON, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 FREQTRADE_URL = os.getenv("FREQTRADE_URL", "http://freqtrade:8080")
 FREQTRADE_USER = os.getenv("FREQTRADE_USER", "")
 FREQTRADE_PASSWORD = os.getenv("FREQTRADE_PASSWORD", "")
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+asyncpg://oistars:oistars@db:5432/oistars")
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql+asyncpg://oistars:oistars@db:5432/oistars",
+)
+READ_ONLY_ENDPOINTS = (
+    "/api/v1/show_config",
+    "/api/v1/version",
+    "/api/v1/balance",
+    "/api/v1/profit",
+    "/api/v1/status",
+    "/api/v1/count",
+)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Snapshot(Base):
+    __tablename__ = "dashboard_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
+Session = async_sessionmaker(engine, expire_on_commit=False)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield
+    await engine.dispose()
 
-app = FastAPI(title="Oistars Freqtrade Read-only API", version="0.1.0", lifespan=lifespan)
 
-class Base(DeclarativeBase):
-    pass
+app = FastAPI(
+    title="Oistars Freqtrade Read-only API",
+    version="0.2.0",
+    description="Read-only Kraken EUR dry-run telemetry. No trading actions are exposed.",
+    lifespan=lifespan,
+)
 
-class Snapshot(Base):
-    __tablename__ = "dashboard_snapshots"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
-
-engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
-Session = async_sessionmaker(engine, expire_on_commit=False)
-
-class SnapshotIn(BaseModel):
-    payload: dict[str, Any]
 
 async def ft_get(path: str) -> Any:
+    """Fetch one allow-listed Freqtrade GET endpoint after confirming dry-run mode."""
+    if path not in READ_ONLY_ENDPOINTS:
+        raise HTTPException(status_code=404, detail="Endpoint is not available")
+    if not FREQTRADE_USER or not FREQTRADE_PASSWORD:
+        raise HTTPException(status_code=503, detail="Freqtrade API credentials are not configured")
+
     auth = (FREQTRADE_USER, FREQTRADE_PASSWORD)
-    async with httpx.AsyncClient(base_url=FREQTRADE_URL, auth=auth, timeout=8.0) as client:
+    async with httpx.AsyncClient(
+        base_url=FREQTRADE_URL.rstrip("/"),
+        auth=auth,
+        timeout=8.0,
+    ) as client:
         try:
-            config = (await client.get("/api/v1/show_config")).json()
+            config_response = await client.get("/api/v1/show_config")
+            config_response.raise_for_status()
+            config = config_response.json()
             if config.get("dry_run") is not True:
-                raise HTTPException(status_code=409, detail="Dashboard refuses non-dry-run bot")
+                raise HTTPException(
+                    status_code=409,
+                    detail="Dashboard refuses a bot that is not explicitly in dry-run mode",
+                )
             response = await client.get(path)
             response.raise_for_status()
             return response.json()
         except HTTPException:
             raise
         except (httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(status_code=502, detail="Freqtrade read-only API unavailable") from exc
+            raise HTTPException(
+                status_code=502,
+                detail="Freqtrade read-only API unavailable",
+            ) from exc
+
 
 @app.get("/health")
 async def health():
-    return {"status": "ok"}
+    return {"status": "ok", "mode": "read-only"}
+
 
 @app.get("/api/dashboard")
 async def dashboard():
-    config, version, balance, profit, status, count = await __import__("asyncio").gather(
-        ft_get("/api/v1/show_config"), ft_get("/api/v1/version"),
-        ft_get("/api/v1/balance"), ft_get("/api/v1/profit"),
-        ft_get("/api/v1/status"), ft_get("/api/v1/count")
+    config, version, balance, profit, status, count = await asyncio.gather(
+        *(ft_get(path) for path in READ_ONLY_ENDPOINTS)
     )
-    return {"exchange": config.get("exchange", {}).get("name"), "stake_currency": config.get("stake_currency"),
-            "dry_run": config.get("dry_run"), "version": version, "balance": balance,
-            "profit": profit, "open_trades": status, "trade_count": count}
+    payload = {
+        "exchange": config.get("exchange", {}).get("name"),
+        "stake_currency": config.get("stake_currency"),
+        "dry_run": config.get("dry_run"),
+        "initial_state": config.get("initial_state"),
+        "version": version,
+        "balance": balance,
+        "profit": profit,
+        "open_trades": status,
+        "trade_count": count,
+    }
 
-@app.post("/api/snapshots", status_code=201)
-async def save_snapshot(body: SnapshotIn):
+    # Persist only the read-only dashboard payload. No client-supplied snapshot writes.
+    captured_at = datetime.now(timezone.utc)
     async with Session() as session:
-        row = Snapshot(payload=body.payload)
-        session.add(row)
+        session.add(Snapshot(captured_at=captured_at, payload=payload))
         await session.commit()
-        await session.refresh(row)
-        return {"id": row.id, "captured_at": row.captured_at}
+
+    return {**payload, "captured_at": captured_at}
+
 
 @app.get("/api/snapshots")
-async def snapshots(limit: int = 50):
-    from sqlalchemy import select
+async def snapshots(limit: int = 48):
+    bounded_limit = min(max(limit, 1), 200)
     async with Session() as session:
-        rows = (await session.execute(select(Snapshot).order_by(Snapshot.id.desc()).limit(min(max(limit, 1), 200)))).scalars().all()
-        return [{"id": r.id, "captured_at": r.captured_at, "payload": r.payload} for r in rows]
+        result = await session.execute(
+            select(Snapshot)
+            .order_by(Snapshot.captured_at.desc())
+            .limit(bounded_limit)
+        )
+        rows = result.scalars().all()
+    return [
+        {"id": row.id, "captured_at": row.captured_at, "payload": row.payload}
+        for row in reversed(rows)
+    ]
