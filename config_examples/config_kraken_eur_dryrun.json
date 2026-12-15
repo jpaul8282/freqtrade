@@ -11,26 +11,18 @@
   "trading_mode": "spot",
   "startup_candle": true,
   "initial_state": "stopped",
+  "strategy": "OistarsDryRunStrategy",
   "exchange": {
     "name": "kraken",
     "key": "",
     "secret": "",
     "ccxt_config": {},
     "ccxt_async_config": {},
-    "pair_whitelist": [
-      "BTC/EUR",
-      "ETH/EUR"
-    ],
+    "pair_whitelist": ["BTC/EUR", "ETH/EUR"],
     "pair_blacklist": []
   },
-  "pairlists": [
-    {
-      "method": "StaticPairList"
-    }
-  ],
-  "telegram": {
-    "enabled": false
-  },
+  "pairlists": [{"method": "StaticPairList"}],
+  "telegram": {"enabled": false},
   "api_server": {
     "enabled": true,
     "listen_ip_address": "0.0.0.0",
@@ -45,7 +37,5 @@
   },
   "bot_name": "oistars-kraken-eur-dryrun",
   "force_entry_enable": false,
-  "internals": {
-    "process_throttle_secs": 5
-  }
+  "internals": {"process_throttle_secs": 5}
 }
