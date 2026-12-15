@@ -46,7 +46,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint?: s
 function HistoryChart({ snapshots, currency }: { snapshots: Snapshot[]; currency: string }) {
   const points = snapshots.map(s => {
     const p = record(s.payload.profit);
-    return number(p.profit_all_coin, p.profit_closed_coin, p.profit_all_fiat, p.profit_closed_fiat);
+    return number(p.profit_all_fiat, p.profit_closed_fiat, p.profit_all_coin, p.profit_closed_coin);
   }).filter((n): n is number => n !== null);
   if (points.length < 2) return <div className="empty-chart">Historical performance will appear after at least two dashboard refreshes.</div>;
   const min = Math.min(...points), max = Math.max(...points), span = max - min || 1;
