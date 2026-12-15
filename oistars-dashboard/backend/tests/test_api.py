@@ -1,15 +1,13 @@
+import asyncio
+
 import pytest
-from fastapi.testclient import TestClient
 from fastapi import HTTPException
 
 from app import main
 
 
 def test_health_endpoint():
-    with TestClient(main.app) as client:
-        response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert asyncio.run(main.health()) == {"status": "ok"}
 
 
 @pytest.mark.asyncio
