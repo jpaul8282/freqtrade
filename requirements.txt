@@ -2,7 +2,7 @@ numpy==1.23.3
 pandas==1.5.0; platform_machine != 'armv7l'
 # Piwheels doesn't have 1.5.0 yet.
 pandas==1.4.3; platform_machine == 'armv7l'
-pandas-ta==0.3.14b
+# pandas-ta is not a core dependency; the generated strategy template does not use it.
 
 ccxt==1.95.2
 # Pin cryptography for now due to rust build errors with piwheels
