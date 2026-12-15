@@ -12,9 +12,15 @@ def test_health_endpoint():
 
 @pytest.mark.asyncio
 async def test_freqtrade_client_rejects_non_dry_run(monkeypatch):
+    monkeypatch.setenv("FREQTRADE_USER", "test-user")
+    monkeypatch.setenv("FREQTRADE_PASSWORD", "test-password")
+
     class FakeResponse:
         def json(self):
             return {"dry_run": False}
+
+        def raise_for_status(self):
+            return None
 
     class FakeClient:
         def __init__(self, *args, **kwargs):
@@ -33,3 +39,10 @@ async def test_freqtrade_client_rejects_non_dry_run(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await main.ft_get("/api/v1/balance")
     assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_unknown_freqtrade_path_is_not_allowed():
+    with pytest.raises(HTTPException) as exc:
+        await main.ft_get("/api/v1/forcebuy")
+    assert exc.value.status_code == 404
