@@ -132,6 +132,17 @@ jobs:
           done
           curl --max-time 10 -fsS http://127.0.0.1:8080/ >/dev/null
 
+          for service in db freqtrade backend frontend; do
+            container_id=$(docker compose --env-file .env -f deploy/docker-compose.yml ps -q "$service")
+            for attempt in $(seq 1 36); do
+              health=$(docker inspect --format='{{.State.Health.Status}}' "$container_id" 2>/dev/null || echo missing)
+              if [ "$health" = "healthy" ]; then break; fi
+              sleep 5
+            done
+            test "$health" = "healthy"
+            echo "$service health: $health"
+          done
+
           for attempt in $(seq 1 36); do
             if curl --max-time 10 -fsS http://127.0.0.1:8080/api/dashboard -o /tmp/oistars-dashboard.json; then break; fi
             sleep 5
