@@ -63,7 +63,7 @@ async def test_stopped_dry_run_dashboard_does_not_call_trading_endpoints(monkeyp
                 "dry_run": True,
                 "initial_state": "stopped",
                 "stake_currency": "EUR",
-                "exchange": {"name": "kraken"},
+                "exchange": "kraken",
                 "max_open_trades": 3,
             }
         if path == "/api/v1/version":
@@ -104,3 +104,38 @@ async def test_unknown_freqtrade_path_is_not_allowed():
     with pytest.raises(HTTPException) as exc:
         await main.ft_get("/api/v1/forcebuy")
     assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_stopped_dashboard_accepts_freqtrade_exchange_as_string(monkeypatch):
+    async def fake_ft_get(path):
+        if path == "/api/v1/show_config":
+            return {
+                "dry_run": True,
+                "initial_state": "stopped",
+                "stake_currency": "EUR",
+                "exchange": "kraken",
+                "max_open_trades": 3,
+            }
+        if path == "/api/v1/version":
+            return {"version": "test"}
+        raise AssertionError(f"Unexpected endpoint: {path}")
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        def add(self, snapshot):
+            self.snapshot = snapshot
+
+        async def commit(self):
+            return None
+
+    monkeypatch.setattr(main, "ft_get", fake_ft_get)
+    monkeypatch.setattr(main, "Session", FakeSession)
+    result = await main.dashboard()
+    assert result["exchange"] == "kraken"
+    assert result["dry_run"] is True
