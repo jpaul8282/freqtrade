@@ -53,6 +53,53 @@ async def test_freqtrade_client_uses_jwt_and_rejects_non_dry_run(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_stopped_dry_run_dashboard_does_not_call_trading_endpoints(monkeypatch):
+    requested = []
+
+    async def fake_ft_get(path):
+        requested.append(path)
+        if path == "/api/v1/show_config":
+            return {
+                "dry_run": True,
+                "initial_state": "stopped",
+                "stake_currency": "EUR",
+                "exchange": {"name": "kraken"},
+                "max_open_trades": 3,
+            }
+        if path == "/api/v1/version":
+            return {"version": "test"}
+        raise AssertionError(f"Trading endpoint must not be called while stopped: {path}")
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        def add(self, snapshot):
+            self.snapshot = snapshot
+
+        async def commit(self):
+            return None
+
+    monkeypatch.setattr(main, "ft_get", fake_ft_get)
+    monkeypatch.setattr(main, "Session", FakeSession)
+
+    result = await main.dashboard()
+
+    assert result["dry_run"] is True
+    assert result["stake_currency"] == "EUR"
+    assert result["exchange"] == "kraken"
+    assert result["initial_state"] == "stopped"
+    assert result["balance"] == {}
+    assert result["profit"] == {}
+    assert result["open_trades"] == []
+    assert result["trade_count"] == {"total": 3, "current": 0}
+    assert set(requested) == {"/api/v1/show_config", "/api/v1/version"}
+
+
+@pytest.mark.asyncio
 async def test_unknown_freqtrade_path_is_not_allowed():
     with pytest.raises(HTTPException) as exc:
         await main.ft_get("/api/v1/forcebuy")
