@@ -76,7 +76,6 @@ async def ft_get(path: str) -> Any:
         timeout=8.0,
     ) as client:
         try:
-            # Freqtrade uses Basic Auth to issue a short-lived JWT access token.
             login_response = await client.post("/api/v1/token/login", auth=auth)
             login_response.raise_for_status()
             access_token = login_response.json().get("access_token")
@@ -112,14 +111,31 @@ async def health():
 
 @app.get("/api/dashboard")
 async def dashboard():
-    config, version, balance, profit, status, count = await asyncio.gather(
-        *(ft_get(path) for path in READ_ONLY_ENDPOINTS)
+    # A stopped dry-run bot is a valid safe state. Freqtrade's balance,
+    # profit, status and count endpoints require the trader to be running,
+    # so do not call them until the configured initial state is running.
+    config, version = await asyncio.gather(
+        ft_get("/api/v1/show_config"),
+        ft_get("/api/v1/version"),
     )
+    if str(config.get("initial_state", "stopped")).lower() == "running":
+        balance, profit, status, count = await asyncio.gather(
+            ft_get("/api/v1/balance"),
+            ft_get("/api/v1/profit"),
+            ft_get("/api/v1/status"),
+            ft_get("/api/v1/count"),
+        )
+    else:
+        balance = {}
+        profit = {}
+        status = []
+        count = {"total": config.get("max_open_trades", 0), "current": 0}
+
     payload = {
         "exchange": config.get("exchange", {}).get("name"),
         "stake_currency": config.get("stake_currency"),
         "dry_run": config.get("dry_run"),
-        "initial_state": config.get("initial_state"),
+        "initial_state": config.get("initial_state", "stopped"),
         "version": version,
         "balance": balance,
         "profit": profit,
