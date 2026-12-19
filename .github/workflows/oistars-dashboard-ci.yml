@@ -69,12 +69,28 @@ jobs:
             echo "DASHBOARD_PASSWORD_HASH=unused-in-base-stack"
             echo "ACME_EMAIL=ci@example.invalid"
           } > .env
-      - name: Validate Compose files and build all app images
+      - name: Validate dry-run configuration and Compose files
         working-directory: oistars-dashboard
         run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("../config_examples/config_kraken_eur_dryrun.json").read_text())
+          assert config["exchange"]["name"] == "kraken"
+          assert config["stake_currency"] == "EUR"
+          assert config["dry_run"] is True
+          assert config["initial_state"] == "stopped"
+          assert config["exchange"]["key"] == ""
+          assert config["exchange"]["secret"] == ""
+          assert config["force_entry_enable"] is False
+          print("Kraken EUR dry-run safety configuration validated")
+          PY
+          test ! -e .env || test "$(git -C .. ls-files --error-unmatch oistars-dashboard/.env 2>/dev/null || true)" = ""
           docker compose --env-file .env -f deploy/docker-compose.yml config -q
           docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.digitalocean.yml config -q
-          docker compose --env-file .env -f deploy/docker-compose.yml build backend frontend
+      - name: Build all app images
+        working-directory: oistars-dashboard
+        run: docker compose --env-file .env -f deploy/docker-compose.yml build backend frontend
       - name: Start stack and test application endpoints
         working-directory: oistars-dashboard
         run: |
@@ -90,18 +106,44 @@ jobs:
           }
           trap cleanup EXIT
           docker compose --env-file .env -f deploy/docker-compose.yml up -d
+
           for attempt in $(seq 1 36); do
-            if curl --max-time 10 -fsS http://127.0.0.1:8080/health >/dev/null; then
-              break
-            fi
+            if docker compose --env-file .env -f deploy/docker-compose.yml exec -T db pg_isready -U oistars -d oistars >/dev/null 2>&1; then break; fi
+            sleep 5
+          done
+          docker compose --env-file .env -f deploy/docker-compose.yml exec -T db pg_isready -U oistars -d oistars
+
+          for attempt in $(seq 1 36); do
+            if docker compose --env-file .env -f deploy/docker-compose.yml exec -T freqtrade python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/ping', timeout=3)" >/dev/null 2>&1; then break; fi
+            sleep 5
+          done
+          docker compose --env-file .env -f deploy/docker-compose.yml exec -T freqtrade python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/api/v1/ping', timeout=3).read().decode())"
+
+          for attempt in $(seq 1 36); do
+            if curl --max-time 10 -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
             sleep 5
           done
           curl --max-time 10 -fsS http://127.0.0.1:8080/health
+
           for attempt in $(seq 1 36); do
-            if curl --max-time 10 -fsS http://127.0.0.1:8080/api/dashboard -o /tmp/oistars-dashboard.json; then
-              break
-            fi
+            if curl --max-time 10 -fsS http://127.0.0.1:8080/ >/dev/null; then break; fi
             sleep 5
           done
-          python -c "import json; d=json.load(open('/tmp/oistars-dashboard.json')); assert d['dry_run'] is True; assert d['stake_currency'] == 'EUR'; print('Compose smoke test passed:', d['exchange'], d['stake_currency'], 'dry_run=', d['dry_run'])"
+          curl --max-time 10 -fsS http://127.0.0.1:8080/ >/dev/null
+
+          for attempt in $(seq 1 36); do
+            if curl --max-time 10 -fsS http://127.0.0.1:8080/api/dashboard -o /tmp/oistars-dashboard.json; then break; fi
+            sleep 5
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("/tmp/oistars-dashboard.json").read_text())
+          assert data["dry_run"] is True
+          assert data["stake_currency"] == "EUR"
+          assert data["exchange"] == "kraken"
+          assert data["initial_state"] == "stopped"
+          assert data["trade_count"]["current"] == 0
+          print("Compose smoke test passed:", data["exchange"], data["stake_currency"], "dry_run=", data["dry_run"], "state=", data["initial_state"])
+          PY
           docker compose --env-file .env -f deploy/docker-compose.yml ps
