@@ -132,7 +132,7 @@ async def dashboard():
         count = {"total": config.get("max_open_trades", 0), "current": 0}
 
     payload = {
-        "exchange": config.get("exchange", {}).get("name"),
+        "exchange": (config.get("exchange", {}).get("name") if isinstance(config.get("exchange"), dict) else config.get("exchange")),
         "stake_currency": config.get("stake_currency"),
         "dry_run": config.get("dry_run"),
         "initial_state": config.get("initial_state", "stopped"),
