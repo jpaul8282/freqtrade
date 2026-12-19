@@ -17,7 +17,7 @@ services:
     restart: unless-stopped
 
   freqtrade:
-    image: freqtradeorg/freqtrade:stable
+    image: ${FREQTRADE_IMAGE:?Set FREQTRADE_IMAGE to a tested version tag or immutable digest in .env}
     command: trade --config /config/config.json
     environment:
       FREQTRADE__API_SERVER__USERNAME: ${FREQTRADE_API_USER:?Set FREQTRADE_API_USER in .env}
