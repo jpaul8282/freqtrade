@@ -60,6 +60,7 @@ jobs:
         run: |
           {
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+            echo "FREQTRADE_IMAGE=freqtradeorg/freqtrade:stable"
             echo "FREQTRADE_API_USER=ci-dashboard"
             echo "FREQTRADE_API_PASSWORD=$(openssl rand -hex 32)"
             echo "FREQTRADE_JWT_SECRET=$(openssl rand -hex 32)"
