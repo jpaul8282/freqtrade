@@ -13,10 +13,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 FREQTRADE_URL = os.getenv("FREQTRADE_URL", "http://freqtrade:8080")
 FREQTRADE_USER = os.getenv("FREQTRADE_USER", "")
 FREQTRADE_PASSWORD = os.getenv("FREQTRADE_PASSWORD", "")
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+asyncpg://oistars:oistars@db:5432/oistars",
-)
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL must be set; refusing to start with a fallback database credential")
+
 READ_ONLY_ENDPOINTS = (
     "/api/v1/show_config",
     "/api/v1/version",
@@ -49,6 +49,8 @@ Session = async_sessionmaker(engine, expire_on_commit=False)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if not DATABASE_URL.startswith("postgresql+asyncpg://"):
+        raise RuntimeError("Production dashboard requires PostgreSQL via postgresql+asyncpg")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield
