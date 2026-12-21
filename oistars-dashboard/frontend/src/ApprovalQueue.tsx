@@ -1,4 +1,5 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 
 type Proposal = {
   id: string; operation_type: string; amount: string; currency: string; asset: string;
@@ -115,8 +116,8 @@ export default function ApprovalQueue() {
         <div className="queue-title"><h3>Review queue</h3><span>{items.length} records</span></div>
         {message && <div className="approval-message" role="status">{message}</div>}
         {items.length === 0 ? <div className="queue-empty"><span>▤</span><b>No proposal records loaded</b><small>Enter an operator token and refresh, or submit a proposal.</small></div> : items.map(item => <article className="proposal-card" key={item.id}>
-          <div className="proposal-card-top"><span className={`status-pill status-${item.status.toLowerCase()}`}>{item.status.replaceAll("_", " ")}</span><small>{fmtDate(item.created_at)}</small></div>
-          <div className="proposal-main"><b>{item.operation_type.replaceAll("_", " ")}</b><strong>{item.amount} {item.currency}</strong></div>
+          <div className="proposal-card-top"><span className={`status-pill status-${item.status.toLowerCase()}`}>{item.status.replace(/_/g, " ")}</span><small>{fmtDate(item.created_at)}</small></div>
+          <div className="proposal-main"><b>{item.operation_type.replace(/_/g, " ")}</b><strong>{item.amount} {item.currency}</strong></div>
           <div className="proposal-details"><span>Asset: {item.asset}</span>{item.market_pair && <span>Pair: {item.market_pair}</span>}{item.destination_label && <span>Recipient: {item.destination_label}</span>}{item.network && <span>Network: {item.network}</span>}<span>Submitted by: {item.proposer_id}</span>{item.approver_id && <span>Reviewed by: {item.approver_id}</span>}</div>
           <p className="proposal-reason">{item.reason}</p>
           {item.review_note && <p className="review-note">Review note: {item.review_note}</p>}
