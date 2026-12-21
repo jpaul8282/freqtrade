@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ApprovalQueue from "./ApprovalQueue";
 
 type AnyRecord = Record<string, any>;
 type Snapshot = { id: number; captured_at: string; payload: AnyRecord };
@@ -62,6 +63,7 @@ export default function App() {
       </section>
       <section className="panel positions-panel" id="positions"><div className="panel-heading"><div><span className="eyebrow">MARKET ACTIVITY</span><h2>Open positions</h2></div><span className="panel-tag">{positions.length} OPEN</span></div>{positions.length === 0 ? <div className="empty-positions"><span className="empty-symbol">◎</span><b>No open positions</b><small>Simulated positions reported by Freqtrade will appear here.</small></div> : <div className="table-scroll"><table><thead><tr><th>Trading pair</th><th>Side</th><th>Amount</th><th>Open rate</th><th>Profit</th></tr></thead><tbody>{positions.map((p, i) => <tr key={p.trade_id ?? i}><td>{String(p.pair || "—")}</td><td>{p.is_short ? "Short" : "Long"}</td><td>{num(p.amount)?.toFixed(6) ?? "—"}</td><td>{money(p.open_rate, currency)}</td><td>{pct(p.profit_pct)}</td></tr>)}</tbody></table></div>}</section>
       <section className="panel ledger-panel" id="account"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT & DATA</span><h2>Portfolio and ledger</h2></div><span className="panel-tag">READ-ONLY</span></div><div className="ledger-grid"><div><small>Reporting currency</small><b>{currency}</b></div><div><small>Snapshot records</small><b>{snapshots.length}</b></div><div><small>Database</small><b>PostgreSQL</b></div><div><small>Last refresh</small><b>{date(lastUpdated)}</b></div></div><p className="ledger-note">This view reports Freqtrade telemetry and dashboard snapshots. It does not initiate transfers, withdrawals, payouts or SEPA payments.</p></section>
+      <ApprovalQueue />
       <footer><span><i className="green-dot"/> Protected environment · Read-only controls</span><span>Last update: {date(lastUpdated)}</span></footer>
     </div>
     <nav className="mobile-nav" aria-label="Mobile navigation">{navItems.slice(0,5).map(n => <button key={n.id} className={active === n.id ? "mobile-active" : ""} onClick={() => scrollTo(n.id)}><span>{n.icon}</span><small>{n.label === "Portfolio & ledger" ? "Portfolio" : n.label}</small></button>)}</nav>
