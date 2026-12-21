@@ -78,3 +78,18 @@ async def test_four_eyes_rule_and_pending_only_transition(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await main.approve_proposal("proposal-id", main.ReviewIn(note="duplicate"), "approval-secret")
     assert exc.value.status_code == 409
+
+ 
+def test_no_execution_or_money_movement_routes_are_registered():
+    paths = {route.path for route in main.app.routes}
+    assert not any(any(term in path.lower() for term in ("execute", "withdraw", "transfer", "payout", "forcebuy", "force_sell")) for path in paths)
+    assert "/api/proposals/{proposal_id}/approve" in paths
+    assert "/api/proposals/{proposal_id}/reject" in paths
+
+
+def test_identical_operator_tokens_fail_closed(monkeypatch):
+    monkeypatch.setattr(main, "PROPOSER_TOKEN", "same-secret")
+    monkeypatch.setattr(main, "APPROVER_TOKEN", "same-secret")
+    with pytest.raises(HTTPException) as exc:
+        main._token_actor("same-secret", "either")
+    assert exc.value.status_code == 503
