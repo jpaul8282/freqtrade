@@ -1,0 +1,176 @@
+name: Oistars dashboard CI
+on:
+  push:
+    branches: ["oistars/kraken-dryrun-dashboard"]
+    paths:
+      - "oistars-dashboard/**"
+      - "config_examples/config_kraken_eur_dryrun.json"
+      - ".github/workflows/oistars-dashboard-ci.yml"
+  pull_request:
+    branches: ["JOSS-paper-submission"]
+    paths:
+      - "oistars-dashboard/**"
+      - "config_examples/config_kraken_eur_dryrun.json"
+      - ".github/workflows/oistars-dashboard-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oistars-dashboard/backend
+    env:
+      PYTHONPATH: ${{ github.workspace }}/oistars-dashboard/backend
+      DATABASE_URL: sqlite+aiosqlite://
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: oistars-dashboard/backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oistars-dashboard/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: oistars-dashboard/frontend/package.json
+      - run: npm install
+      - run: npm run build
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate ephemeral test secrets
+        working-directory: oistars-dashboard
+        run: |
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+            echo "FREQTRADE_IMAGE=freqtradeorg/freqtrade:stable"
+            echo "FREQTRADE_API_USER=ci-dashboard"
+            echo "FREQTRADE_API_PASSWORD=$(openssl rand -hex 32)"
+            echo "FREQTRADE_JWT_SECRET=$(openssl rand -hex 32)"
+            echo "FREQTRADE_WS_TOKEN=$(openssl rand -hex 32)"
+            echo "APPROVAL_PROPOSER_TOKEN=$(openssl rand -hex 32)"
+            echo "APPROVAL_APPROVER_TOKEN=$(openssl rand -hex 32)"
+            echo "APPROVAL_PROPOSER_ID=ci-proposer"
+            echo "APPROVAL_APPROVER_ID=ci-reviewer"
+            echo "DASHBOARD_DOMAIN=localhost"
+            echo "DASHBOARD_USER=ci"
+            echo "DASHBOARD_PASSWORD_HASH=unused-in-base-stack"
+            echo "ACME_EMAIL=ci@example.invalid"
+          } > .env
+      - name: Validate dry-run configuration and Compose files
+        working-directory: oistars-dashboard
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("../config_examples/config_kraken_eur_dryrun.json").read_text())
+          assert config["exchange"]["name"] == "kraken"
+          assert config["stake_currency"] == "EUR"
+          assert config["dry_run"] is True
+          assert config["initial_state"] == "stopped"
+          assert config["exchange"]["key"] == ""
+          assert config["exchange"]["secret"] == ""
+          assert config["force_entry_enable"] is False
+          print("Kraken EUR dry-run safety configuration validated")
+          PY
+          test ! -e .env || test "$(git -C .. ls-files --error-unmatch oistars-dashboard/.env 2>/dev/null || true)" = ""
+          docker compose --env-file .env -f deploy/docker-compose.yml config -q
+          docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.digitalocean.yml config -q
+      - name: Build all app images
+        working-directory: oistars-dashboard
+        run: docker compose --env-file .env -f deploy/docker-compose.yml build backend frontend
+      - name: Start stack and test application endpoints
+        working-directory: oistars-dashboard
+        run: |
+          set -euo pipefail
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              docker compose --env-file .env -f deploy/docker-compose.yml ps -a || true
+              docker compose --env-file .env -f deploy/docker-compose.yml logs --no-color || true
+            fi
+            docker compose --env-file .env -f deploy/docker-compose.yml down -v || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          docker compose --env-file .env -f deploy/docker-compose.yml up -d
+
+          for attempt in $(seq 1 36); do
+            if docker compose --env-file .env -f deploy/docker-compose.yml exec -T db pg_isready -U oistars -d oistars >/dev/null 2>&1; then break; fi
+            sleep 5
+          done
+          docker compose --env-file .env -f deploy/docker-compose.yml exec -T db pg_isready -U oistars -d oistars
+
+          for attempt in $(seq 1 36); do
+            if docker compose --env-file .env -f deploy/docker-compose.yml exec -T freqtrade python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/ping', timeout=3)" >/dev/null 2>&1; then break; fi
+            sleep 5
+          done
+          docker compose --env-file .env -f deploy/docker-compose.yml exec -T freqtrade python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/api/v1/ping', timeout=3).read().decode())"
+
+          for attempt in $(seq 1 36); do
+            if curl --max-time 10 -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
+            sleep 5
+          done
+          curl --max-time 10 -fsS http://127.0.0.1:8080/health
+          curl --max-time 10 -fsS http://127.0.0.1:8080/api/safety -o /tmp/oistars-safety.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          safety = json.loads(Path("/tmp/oistars-safety.json").read_text())
+          assert safety["live_trading_enabled"] is False
+          assert safety["live_withdrawals_enabled"] is False
+          assert safety["live_transfers_enabled"] is False
+          assert safety["proposal_execution_available"] is False
+          print("Proposal queue remains non-executable")
+          PY
+
+          for attempt in $(seq 1 36); do
+            if curl --max-time 10 -fsS http://127.0.0.1:8080/ >/dev/null; then break; fi
+            sleep 5
+          done
+          curl --max-time 10 -fsS http://127.0.0.1:8080/ >/dev/null
+
+          for service in db freqtrade backend frontend; do
+            container_id=$(docker compose --env-file .env -f deploy/docker-compose.yml ps -q "$service")
+            for attempt in $(seq 1 36); do
+              health=$(docker inspect --format='{{.State.Health.Status}}' "$container_id" 2>/dev/null || echo missing)
+              if [ "$health" = "healthy" ]; then break; fi
+              sleep 5
+            done
+            test "$health" = "healthy"
+            echo "$service health: $health"
+          done
+
+          for attempt in $(seq 1 36); do
+            if curl --max-time 10 -fsS http://127.0.0.1:8080/api/dashboard -o /tmp/oistars-dashboard.json; then break; fi
+            sleep 5
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("/tmp/oistars-dashboard.json").read_text())
+          assert data["dry_run"] is True
+          assert data["stake_currency"] == "EUR"
+          assert data["exchange"] == "kraken"
+          assert data["initial_state"] == "stopped"
+          assert data["trade_count"]["current"] == 0
+          print("Compose smoke test passed:", data["exchange"], data["stake_currency"], "dry_run=", data["dry_run"], "state=", data["initial_state"])
+          PY
+          docker compose --env-file .env -f deploy/docker-compose.yml ps
