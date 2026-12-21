@@ -8,6 +8,7 @@ Read-only React dashboard, FastAPI telemetry adapter and PostgreSQL snapshot sto
 - Example RSI strategy, mounted read-only into Freqtrade.
 - FastAPI adapter restricted to an allow-list of Freqtrade GET endpoints. It refuses to return dashboard data unless Freqtrade explicitly reports dry-run mode.
 - PostgreSQL telemetry snapshots, React account overview and Nginx frontend.
+- Proposal queue for trade, withdrawal and SEPA-transfer review records, with separate proposer/approver tokens, four-eyes review, idempotency keys and audit events. Approved records are explicitly non-executable; no executor or money-movement integration is present.
 - Environment-based Freqtrade API credentials. Secrets are not stored in the committed JSON configuration.
 - Docker Compose health checks and a GitHub Actions Compose smoke test.
 - Optional DigitalOcean Caddy overlay with HTTPS and HTTP Basic Authentication.
@@ -24,7 +25,7 @@ Requirements: Docker Engine and the Docker Compose v2 plugin.
    openssl rand -hex 32
    ```
 
-2. Set unique values for `POSTGRES_PASSWORD`, `FREQTRADE_API_PASSWORD`, `FREQTRADE_JWT_SECRET`, and `FREQTRADE_WS_TOKEN`. Set `FREQTRADE_API_USER` to a unique username. These values are read by Compose and injected into Freqtrade using its `FREQTRADE__...` configuration environment variables. Do not edit the tracked JSON to add secrets.
+2. Set unique values for `POSTGRES_PASSWORD`, `FREQTRADE_API_PASSWORD`, `FREQTRADE_JWT_SECRET`, and `FREQTRADE_WS_TOKEN`. Also generate two different random secrets for `APPROVAL_PROPOSER_TOKEN` and `APPROVAL_APPROVER_TOKEN`, and set distinct operator IDs. The proposal and approval tokens must never be the same. Set `FREQTRADE_API_USER` to a unique username. These values are read by Compose and injected into Freqtrade using its `FREQTRADE__...` configuration environment variables. Do not edit the tracked JSON to add secrets.
 
 3. Validate and start the complete stack:
 
@@ -50,6 +51,14 @@ Requirements: Docker Engine and the Docker Compose v2 plugin.
    ```
 
    Add `-v` only if you intentionally want to delete the local PostgreSQL and Freqtrade data volumes.
+
+## Proposal and approval queue
+
+The React dashboard includes a proposal form and review queue. The proposal token can submit records; the independent approver token can approve or reject pending records. The API binds actor identity to the token configured in the private `.env` file; it does not trust a client-supplied identity. A proposer cannot approve their own proposal. Reusing an idempotency key with changed request details is rejected. Every proposal and review adds an audit event.
+
+Endpoints: `POST /api/proposals`, `GET /api/proposals`, `POST /api/proposals/{id}/approve`, `POST /api/proposals/{id}/reject`, and `GET /api/proposals/{id}/audit`. `GET /api/safety` reports the disabled capability state. There is deliberately no execute, order, withdrawal, transfer, payout or SEPA execution endpoint. `APPROVED_NOT_EXECUTABLE` means review recorded only; it is not an authorization to send funds or submit an order.
+
+Enter the two operator tokens in the queue UI only when needed. They remain in page memory and are not written to local storage. Do not share them or put them in the Git repository. The Caddy dashboard password is a separate access layer, not a substitute for individual operator authentication.
 
 ## DigitalOcean Droplet deployment preparation
 
