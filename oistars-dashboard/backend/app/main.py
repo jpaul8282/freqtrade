@@ -139,6 +139,8 @@ class ReviewIn(BaseModel):
 def _token_actor(token: str | None, allowed: Literal["proposer", "approver", "either"] = "either") -> str:
     if not token:
         raise HTTPException(status_code=401, detail="Operator token required")
+    if PROPOSER_TOKEN and APPROVER_TOKEN and hmac.compare_digest(PROPOSER_TOKEN, APPROVER_TOKEN):
+        raise HTTPException(status_code=503, detail="Proposal and approver tokens must be different")
     if allowed in ("proposer", "either") and PROPOSER_TOKEN and hmac.compare_digest(token, PROPOSER_TOKEN):
         return PROPOSER_ID
     if allowed in ("approver", "either") and APPROVER_TOKEN and hmac.compare_digest(token, APPROVER_TOKEN):
@@ -207,7 +209,7 @@ async def ft_get(path: str) -> Any:
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "mode": "read-only", "proposal_queue": "non-executable"}
+    return {"status": "ok", "mode": "read-only"}
 
 
 @app.get("/api/safety")
