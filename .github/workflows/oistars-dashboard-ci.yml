@@ -129,6 +129,17 @@ jobs:
             sleep 5
           done
           curl --max-time 10 -fsS http://127.0.0.1:8080/health
+          curl --max-time 10 -fsS http://127.0.0.1:8080/api/safety -o /tmp/oistars-safety.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          safety = json.loads(Path("/tmp/oistars-safety.json").read_text())
+          assert safety["live_trading_enabled"] is False
+          assert safety["live_withdrawals_enabled"] is False
+          assert safety["live_transfers_enabled"] is False
+          assert safety["proposal_execution_available"] is False
+          print("Proposal queue remains non-executable")
+          PY
 
           for attempt in $(seq 1 36); do
             if curl --max-time 10 -fsS http://127.0.0.1:8080/ >/dev/null; then break; fi
