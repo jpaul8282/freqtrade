@@ -8,7 +8,7 @@ from app import main
 
 
 def test_health_endpoint():
-    assert asyncio.run(main.health())["mode"] == "read-only"
+    assert asyncio.run(main.health()) == {"status": "ok", "mode": "read-only"}
 
 
 def test_proposal_validation_requires_trade_pair_and_transfer_recipient():
