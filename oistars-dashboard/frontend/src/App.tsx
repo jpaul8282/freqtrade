@@ -10,7 +10,7 @@ const num = (...vs: unknown[]): number | null => { for (const v of vs) { const n
 const money = (v: unknown, c = "EUR") => { const n = num(v); return n === null ? "—" : new Intl.NumberFormat("nl-NL", { style: "currency", currency: c, maximumFractionDigits: 2 }).format(n); };
 const pct = (v: unknown) => { const n = num(v); return n === null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`; };
 const date = (v?: string) => v ? new Date(v).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "Nog geen update";
-const navItems = [{ id: "overview", icon: "⌂", label: "Overview" }, { id: "performance", icon: "⌁", label: "Performance" }, { id: "positions", icon: "⇄", label: "Trades" }, { id: "account", icon: "▤", label: "Portfolio & ledger" }, { id: "system", icon: "⚙", label: "Settings" }];
+const navItems = [{ id: "overview", icon: "⌂", label: "Overview" }, { id: "performance", icon: "⌁", label: "Performance" }, { id: "positions", icon: "⇄", label: "Trades" }, { id: "account", icon: "▤", label: "Portfolio & ledger" }, { id: "system", icon: "⚙", label: "Settings" }, { id: "approvals", icon: "✓", label: "Approvals" }];
 function Metric({ icon, label, value, note, accent = "" }: { icon: string; label: string; value: string; note: string; accent?: string }) {
   return <article className="metric-card"><div className={`metric-icon ${accent}`}>{icon}</div><div className="metric-copy"><span className="eyebrow">{label}</span><strong>{value}</strong><small>{note}</small></div><div className="sparkline" aria-hidden="true"><i/><i/><i/><i/><i/><i/><i/></div></article>;
 }
@@ -66,6 +66,6 @@ export default function App() {
       <ApprovalQueue />
       <footer><span><i className="green-dot"/> Protected environment · Read-only controls</span><span>Last update: {date(lastUpdated)}</span></footer>
     </div>
-    <nav className="mobile-nav" aria-label="Mobile navigation">{navItems.slice(0,5).map(n => <button key={n.id} className={active === n.id ? "mobile-active" : ""} onClick={() => scrollTo(n.id)}><span>{n.icon}</span><small>{n.label === "Portfolio & ledger" ? "Portfolio" : n.label}</small></button>)}</nav>
+    <nav className="mobile-nav" aria-label="Mobile navigation">{navItems.map(n => <button key={n.id} className={active === n.id ? "mobile-active" : ""} onClick={() => scrollTo(n.id)}><span>{n.icon}</span><small>{n.label === "Portfolio & ledger" ? "Portfolio" : n.label}</small></button>)}</nav>
   </main>;
 }
